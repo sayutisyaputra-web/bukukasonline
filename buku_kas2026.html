@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { getFirestore } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "API_KEY_KAMU",
+  authDomain: "PROJECT.firebaseapp.com",
+  projectId: "PROJECT_ID",
+  storageBucket: "PROJECT.appspot.com",
+  messagingSenderId: "ID",
+  appId: "APP_ID"
+};
+
+export const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+</script>
+
+<meta charset="UTF-8">
+<title>Aplikasi Buku Kas</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+
+<style>
+body { font-family: Arial; background:#f4f6f8; padding:20px; }
+.container { background:#fff; max-width:1200px; margin:auto; padding:20px; border-radius:8px; }
+input, select, button { width:100%; padding:8px; margin:5px 0; }
+button { background:#007bff; color:white; border:none; cursor:pointer; }
+button:hover { background:#0056b3; }
+table { width:100%; border-collapse:collapse; margin-top:10px; }
+th, td { border:1px solid #ccc; padding:6px; text-align:center; }
+.menu { border:1px solid #ccc; padding:10px; border-radius:6px; margin-bottom:15px; }
+.menu h3 { background:#007bff; color:white; padding:8px; border-radius:4px; margin:0 0 10px; }
+.summary { display:flex; justify-content:space-between; font-weight:bold; margin-top:10px; }
+.delete { background:#dc3545; }
+.edit { background:#ffc107; color:black; }
+.info { background:#e9ecef; padding:10px; border-radius:6px; margin-bottom:10px; }
+.total-tahun { font-size:16px; font-weight:bold; margin-top:10px; }
+</style>
+</head>
+
+<body>
+<div class="container">
+<h2 align="center">Aplikasi Buku Kas</h2>
+
+<!-- MASTER DATA NAMA -->
+<div class="info">
+<h3>Master Data Nama (untuk Pemasukan)</h3>
+<input id="namaBaru" placeholder="Masukkan Nama">
+<button onclick="tambahNama()">Tambah Nama</button>
+
+<table>
+<thead>
+<tr><th>Nama</th><th>Aksi</th></tr>
+</thead>
+<tbody id="tabelNama"></tbody>
+</table>
+</div>
+
+<!-- INPUT PEMASUKAN -->
+<div class="menu">
+<h3>Input Pemasukan</h3>
+<select id="namaMasuk">
+<option value="">-- Pilih Nama --</option>
+</select>
+<input type="date" id="tglMasuk">
+<input id="ketMasuk" placeholder="Keterangan Pemasukan">
+<input type="number" id="jmlMasuk" placeholder="Jumlah (Rp)">
+<button onclick="simpanPemasukan()">Simpan Pemasukan</button>
+</div>
+
+<!-- INPUT PENGELUARAN -->
+<div class="menu">
+<h3>Input Pengeluaran</h3>
+<input type="date" id="tglKeluar">
+<input id="tujuanKeluar" placeholder="Tujuan / Penerima">
+<input id="ketKeluar" placeholder="Keterangan Pengeluaran">
+<input type="number" id="jmlKeluar" placeholder="Jumlah (Rp)">
+<button onclick="simpanPengeluaran()">Simpan / Update Pengeluaran</button>
+</div>
+
+<hr>
+
+<!-- LAPORAN -->
+<h3>Laporan & Rekap</h3>
+<select id="filterBulan">
+<option value="">Semua Bulan</option>
+<option value="01">Jan</option><option value="02">Feb</option>
+<option value="03">Mar</option><option value="04">Apr</option>
+<option value="05">Mei</option><option value="06">Jun</option>
+<option value="07">Jul</option><option value="08">Agu</option>
+<option value="09">Sep</option><option value="10">Okt</option>
+<option value="11">Nov</option><option value="12">Des</option>
+</select>
+<input type="number" id="filterTahun" placeholder="Tahun">
+<button onclick="render()">Tampilkan</button>
+
+<table>
+<thead>
+<tr>
+<th>Tanggal</th>
+<th>Jenis</th>
+<th>Tujuan</th>
+<th>Keterangan</th>
+<th>Jumlah</th>
+<th>Aksi</th>
+</tr>
+</thead>
+<tbody id="tabel"></tbody>
+</table>
+
+<div class="summary">
+<div>Pemasukan: Rp <span id="masuk">0</span></div>
+<div>Pengeluaran: Rp <span id="keluar">0</span></div>
+<div>Saldo: Rp <span id="saldo">0</span></div>
+</div>
+
+<hr>
+
+<!-- REKAP BULANAN -->
+<h3>Rekap Bulanan Otomatis</h3>
+<table>
+<thead>
+<tr>
+<th>Bulan</th>
+<th>Total Pemasukan</th>
+<th>Total Pengeluaran</th>
+<th>Saldo Bulan</th>
+<th>Sisa Saldo Sementara</th>
+</tr>
+</thead>
+<tbody id="rekap"></tbody>
+</table>
+
+<div class="total-tahun">
+Total Saldo Tahun: Rp <span id="totalSaldoTahun">0</span>
+</div>
+
+<br>
+<button onclick="exportExcel()">Export Excel</button>
+<button onclick="exportPDF()">Export PDF</button>
+
+</div>
+
+<script>
+let kas = JSON.parse(localStorage.getItem("bukuKas")) || [];
+let daftarNama = JSON.parse(localStorage.getItem("daftarNama")) || [];
+let editIndex = null;
+
+/* INIT */
+renderNama();
+render();
+
+/* MASTER NAMA */
+function tambahNama(){
+    if(!namaBaru.value) return;
+    daftarNama.push(namaBaru.value);
+    localStorage.setItem("daftarNama", JSON.stringify(daftarNama));
+    namaBaru.value="";
+    renderNama();
+}
+function hapusNama(i){
+    daftarNama.splice(i,1);
+    localStorage.setItem("daftarNama", JSON.stringify(daftarNama));
+    renderNama();
+}
+function renderNama(){
+    tabelNama.innerHTML="";
+    namaMasuk.innerHTML="<option value=''>-- Pilih Nama --</option>";
+    daftarNama.forEach((n,i)=>{
+        tabelNama.innerHTML+=`
+        <tr>
+        <td>${n}</td>
+        <td><button class="delete" onclick="hapusNama(${i})">Hapus</button></td>
+        </tr>`;
+        namaMasuk.innerHTML+=`<option>${n}</option>`;
+    });
+}
+
+/* SIMPAN PEMASUKAN */
+function simpanPemasukan(){
+    if(!namaMasuk.value||!tglMasuk.value||!ketMasuk.value||!jmlMasuk.value){
+        alert("Lengkapi data pemasukan!");
+        return;
+    }
+    kas.push({
+        tanggal:tglMasuk.value,
+        jenis:"Pemasukan",
+        tujuan:"-",
+        keterangan:ketMasuk.value,
+        jumlah:+jmlMasuk.value
+    });
+    localStorage.setItem("bukuKas",JSON.stringify(kas));
+    ketMasuk.value=jmlMasuk.value="";
+    render();
+}
+
+/* SIMPAN / EDIT PENGELUARAN */
+function simpanPengeluaran(){
+    if(!tglKeluar.value||!tujuanKeluar.value||!ketKeluar.value||!jmlKeluar.value){
+        alert("Lengkapi data pengeluaran!");
+        return;
+    }
+    let data={
+        tanggal:tglKeluar.value,
+        jenis:"Pengeluaran",
+        tujuan:tujuanKeluar.value,
+        keterangan:ketKeluar.value,
+        jumlah:+jmlKeluar.value
+    };
+    editIndex===null?kas.push(data):kas[editIndex]=data;
+    editIndex=null;
+    localStorage.setItem("bukuKas",JSON.stringify(kas));
+    tujuanKeluar.value=ketKeluar.value=jmlKeluar.value="";
+    render();
+}
+
+function hapusData(i){
+    if(confirm("Hapus data ini?")){
+        kas.splice(i,1);
+        localStorage.setItem("bukuKas",JSON.stringify(kas));
+        render();
+    }
+}
+
+/* RENDER */
+function render(){
+    tabel.innerHTML="";
+    let masuk=0, keluar=0;
+    let b=filterBulan.value, t=filterTahun.value;
+
+    kas.forEach((d,i)=>{
+        let tg=new Date(d.tanggal);
+        let okB=b?("0"+(tg.getMonth()+1)).slice(-2)==b:true;
+        let okT=t?tg.getFullYear()==t:true;
+
+        if(okB&&okT){
+            tabel.innerHTML+=`
+            <tr>
+            <td>${d.tanggal}</td>
+            <td>${d.jenis}</td>
+            <td>${d.tujuan}</td>
+            <td>${d.keterangan}</td>
+            <td>${d.jumlah}</td>
+            <td><button class="delete" onclick="hapusData(${i})">Hapus</button></td>
+            </tr>`;
+        }
+        d.jenis==="Pemasukan"?masuk+=d.jumlah:keluar+=d.jumlah;
+    });
+
+    masuk.innerText=masuk;
+    keluar.innerText=keluar;
+    saldo.innerText=masuk-keluar;
+    renderRekap();
+}
+
+/* REKAP BULANAN + TOTAL TAHUN */
+function renderRekap(){
+    let map={}, saldoSementara=0, totalTahun=0;
+    let tahunFilter=filterTahun.value;
+
+    kas.forEach(d=>{
+        let tg=new Date(d.tanggal);
+        let y=tg.getFullYear();
+        if(tahunFilter && y!=tahunFilter) return;
+
+        let k=d.tanggal.substring(0,7);
+        if(!map[k]) map[k]={masuk:0, keluar:0};
+        d.jenis==="Pemasukan"?map[k].masuk+=d.jumlah:map[k].keluar+=d.jumlah;
+    });
+
+    rekap.innerHTML="";
+    Object.keys(map).sort().forEach(b=>{
+        let saldoBulan=map[b].masuk-map[b].keluar;
+        saldoSementara+=saldoBulan;
+        totalTahun=saldoSementara;
+        rekap.innerHTML+=`
+        <tr>
+        <td>${b}</td>
+        <td>${map[b].masuk}</td>
+        <td>${map[b].keluar}</td>
+        <td>${saldoBulan}</td>
+        <td>${saldoSementara}</td>
+        </tr>`;
+    });
+
+    totalSaldoTahun.innerText=totalTahun;
+}
+
+/* EXPORT */
+function exportExcel(){
+    let wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(kas),"Transaksi");
+    XLSX.writeFile(wb,"buku_kas.xlsx");
+}
+function exportPDF(){
+    const {jsPDF}=window.jspdf;
+    let pdf=new jsPDF();
+    pdf.text("Laporan Buku Kas",14,10);
+    pdf.autoTable({
+        startY:16,
+        head:[["Tanggal","Jenis","Tujuan","Keterangan","Jumlah"]],
+        body:kas.map(d=>[d.tanggal,d.jenis,d.tujuan,d.keterangan,d.jumlah])
+    });
+    pdf.save("buku_kas.pdf");
+}
+</script>
+</body>
+</html>
